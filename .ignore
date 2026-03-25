@@ -1,0 +1,52 @@
+# ================================
+# 绝对不上传的垃圾文件（全自动过滤）
+# ================================
+
+# IDE 缓存
+.idea/
+.vscode/
+*.swp
+*.bak
+
+# Python 自动生成的缓存
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+*.db
+
+# 虚拟环境（超级大，绝对不传）
+.venv/
+venv/
+env/
+ENV/
+
+# 日志、临时文件
+logs/
+*.log
+*.tmp
+*.cache
+
+# 系统垃圾
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 大文件、压缩包、数据集（永远不要上传）
+*.zip
+*.tar.gz
+*.rar
+*.7z
+*.pth
+*.pt
+*.h5
+*.ckpt
+
+# 驱动、exe 文件
+*.exe
+chromedriver*
+geckodriver*
+
+# 环境配置（不上传）
+.env
+*.local

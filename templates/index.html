@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>全国省会天气数据可视化</title>
+    <script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 15px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+        .header {
+            background: linear-gradient(135deg, #2c3e50, #3498db);
+            color: white;
+            padding: 30px;
+            text-align: center;
+        }
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+        .controls {
+            padding: 30px;
+            background: #f8f9fa;
+            border-bottom: 1px solid #e9ecef;
+        }
+        .control-group {
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+        .control-item {
+            flex: 1;
+            min-width: 180px;
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+            color: #2c3e50;
+        }
+        select {
+            width: 100%;
+            padding: 12px;
+            border: 2px solid #3498db;
+            border-radius: 8px;
+            font-size: 16px;
+            background: white;
+            transition: all 0.3s ease;
+        }
+        select:focus {
+            outline: none;
+            border-color: #2980b9;
+            box-shadow: 0 0 0 3px rgba(52, 152, 219, 0.1);
+        }
+        .charts {
+            padding: 30px;
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+        }
+        .chart-container {
+            background: white;
+            border-radius: 10px;
+            padding: 20px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+            border: 1px solid #e9ecef;
+        }
+        .chart-title {
+            text-align: center;
+            margin-bottom: 20px;
+            color: #2c3e50;
+            font-size: 1.3em;
+            font-weight: bold;
+        }
+        .chart {
+            height: 400px;
+            width: 100%;
+        }
+        .loading {
+            text-align: center;
+            padding: 50px;
+            color: #7f8c8d;
+            font-size: 1.2em;
+        }
+        .info-panel {
+            background: #e8f4fd;
+            border-left: 4px solid #3498db;
+            padding: 20px;
+            margin: 20px 30px;
+            border-radius: 8px;
+        }
+        .weather-stats-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin-top: 15px;
+        }
+        .weather-stat-item {
+            background: #f8f9fa;
+            padding: 10px;
+            border-radius: 8px;
+            border-left: 4px solid #3498db;
+        }
+        .weather-type {
+            font-weight: bold;
+            color: #2c3e50;
+        }
+        .weather-count {
+            color: #7f8c8d;
+            font-size: 0.9em;
+        }
+        @media (max-width: 768px) {
+            .charts {
+                grid-template-columns: 1fr;
+            }
+            .control-group {
+                flex-direction: column;
+            }
+            .control-item {
+                min-width: 100%;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🌤️ 全国省会天气数据可视化</h1>
+            <p>2016-2024年全国34个省会城市天气数据分析</p>
+        </div>
+
+        <div class="info-panel">
+            <strong>使用说明：</strong> 选择城市后，可以选择具体年份和月份查看详细数据，或选择"所有年份"查看年度对比数据。
+        </div>
+
+        <div class="controls">
+            <div class="control-group">
+                <div class="control-item">
+                    <label for="citySelect">选择城市：</label>
+                    <select id="citySelect">
+                        <option value="">请选择城市</option>
+                        {% for city in cities %}
+                        <option value="{{ city }}">{{ city }}</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="control-item">
+                    <label for="yearSelect">选择年份：</label>
+                    <select id="yearSelect" disabled>
+                        <option value="all">所有年份对比</option>
+                    </select>
+                </div>
+                <div class="control-item">
+                    <label for="monthSelect">选择月份：</label>
+                    <select id="monthSelect" disabled>
+                        <option value="all">所有月份</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <div id="chartsContainer">
+            <div class="loading">
+                请选择城市开始分析...
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 初始化ECharts实例
+        let tempChart = null;
+        let aqiChart = null;
+        let weatherChart = null;
+        let overviewChart = null;
+
+        // 获取DOM元素
+        const citySelect = document.getElementById('citySelect');
+        const yearSelect = document.getElementById('yearSelect');
+        const monthSelect = document.getElementById('monthSelect');
+        const chartsContainer = document.getElementById('chartsContainer');
+
+        // 月份名称映射
+        const monthNames = {
+            'all': '所有月份',
+            '1': '1月', '2': '2月', '3': '3月', '4': '4月', '5': '5月', '6': '6月',
+            '7': '7月', '8': '8月', '9': '9月', '10': '10月', '11': '11月', '12': '12月'
+        };
+
+        // 重置图表显示
+        function resetCharts() {
+            chartsContainer.innerHTML = '<div class="loading">请选择城市开始分析...</div>';
+            if (tempChart) {
+                tempChart.dispose();
+                tempChart = null;
+            }
+            if (aqiChart) {
+                aqiChart.dispose();
+                aqiChart = null;
+            }
+            if (weatherChart) {
+                weatherChart.dispose();
+                weatherChart = null;
+            }
+            if (overviewChart) {
+                overviewChart.dispose();
+                overviewChart = null;
+            }
+        }
+
+        // 城市选择事件
+        citySelect.addEventListener('change', function() {
+            const city = this.value;
+            console.log('城市选择:', city);
+
+            if (city && city !== '') {
+                // 显示加载状态
+                chartsContainer.innerHTML = '<div class="loading">加载城市数据中...</div>';
+
+                // 获取该城市的可用年份
+                fetch(`/get_years?city=${encodeURIComponent(city)}`)
+                    .then(response => {
+                        if (!response.ok) {
+                            throw new Error('网络响应不正常');
+                        }
+                        return response.json();
+                    })
+                    .then(data => {
+                        console.log('获取到的年份数据:', data);
+
+                        yearSelect.innerHTML = '<option value="all">所有年份对比</option>';
+                        monthSelect.innerHTML = '<option value="all">所有月份</option>';
+
+                        if (data.years && data.years.length > 0) {
+                            data.years.forEach(year => {
+                                const option = document.createElement('option');
+                                option.value = year;
+                                option.textContent = year;
+                                yearSelect.appendChild(option);
+                            });
+                            yearSelect.disabled = false;
+                            monthSelect.disabled = true;
+
+                            // 自动加载所有年份数据
+                            loadWeatherData(city, 'all', 'all');
+                        } else {
+                            yearSelect.disabled = true;
+                            monthSelect.disabled = true;
+                            chartsContainer.innerHTML = '<div class="loading">该城市暂无数据</div>';
+                        }
+                    })
+                    .catch(error => {
+                        console.error('获取年份数据错误:', error);
+                        yearSelect.disabled = true;
+                        monthSelect.disabled = true;
+                        yearSelect.innerHTML = '<option value="all">所有年份对比</option>';
+                        monthSelect.innerHTML = '<option value="all">所有月份</option>';
+                        chartsContainer.innerHTML = '<div class="loading">获取数据失败，请重试</div>';
+                    });
+            } else {
+                // 城市为空时重置状态
+                yearSelect.disabled = true;
+                monthSelect.disabled = true;
+                yearSelect.innerHTML = '<option value="all">所有年份对比</option>';
+                monthSelect.innerHTML = '<option value="all">所有月份</option>';
+                resetCharts();
+            }
+        });
+
+        // 年份选择事件
+        yearSelect.addEventListener('change', function() {
+            const city = citySelect.value;
+            const year = this.value;
+
+            console.log('年份选择:', year, '城市:', city);
+
+            if (city && city !== '') {
+                if (year === 'all') {
+                    monthSelect.disabled = true;
+                    monthSelect.innerHTML = '<option value="all">所有月份</option>';
+                    loadWeatherData(city, year, 'all');
+                } else {
+                    // 获取该年份的可用月份
+                    fetch(`/get_months?city=${encodeURIComponent(city)}&year=${year}`)
+                        .then(response => {
+                            if (!response.ok) {
+                                throw new Error('网络响应不正常');
+                            }
+                            return response.json();
+                        })
+                        .then(data => {
+                            console.log('获取到的月份数据:', data);
+
+                            monthSelect.innerHTML = '<option value="all">所有月份</option>';
+                            if (data.months && data.months.length > 0) {
+                                data.months.forEach(month => {
+                                    const option = document.createElement('option');
+                                    option.value = month;
+                                    option.textContent = monthNames[month];
+                                    monthSelect.appendChild(option);
+                                });
+                                monthSelect.disabled = false;
+
+                                // 自动加载该年份所有月份数据
+                                loadWeatherData(city, year, 'all');
+                            } else {
+                                monthSelect.disabled = true;
+                                loadWeatherData(city, year, 'all');
+                            }
+                        })
+                        .catch(error => {
+                            console.error('获取月份数据错误:', error);
+                            monthSelect.disabled = true;
+                            monthSelect.innerHTML = '<option value="all">所有月份</option>';
+                            loadWeatherData(city, year, 'all');
+                        });
+                }
+            } else {
+                chartsContainer.innerHTML = '<div class="loading">请先选择城市</div>';
+            }
+        });
+
+        // 月份选择事件
+        monthSelect.addEventListener('change', function() {
+            const city = citySelect.value;
+            const year = yearSelect.value;
+            const month = this.value;
+
+            console.log('月份选择:', month, '年份:', year, '城市:', city);
+
+            if (city && city !== '' && year && year !== '') {
+                loadWeatherData(city, year, month);
+            } else {
+                chartsContainer.innerHTML = '<div class="loading">请先选择城市和年份</div>';
+            }
+        });
+
+        // 加载天气数据
+        function loadWeatherData(city, year, month) {
+            console.log('加载天气数据:', city, year, month);
+
+            if (!city || city === '') {
+                chartsContainer.innerHTML = '<div class="loading">请先选择城市</div>';
+                return;
+            }
+
+            chartsContainer.innerHTML = '<div class="loading">数据加载中...</div>';
+
+            fetch(`/get_weather_data?city=${encodeURIComponent(city)}&year=${year}&month=${month}`)
+                .then(response => {
+                    if (!response.ok) {
+                        throw new Error('网络响应不正常');
+                    }
+                    return response.json();
+                })
+                .then(data => {
+                    console.log('获取到的天气数据:', data);
+
+                    if (data.error) {
+                        chartsContainer.innerHTML = `<div class="loading">${data.error}</div>`;
+                        return;
+                    }
+
+                    renderCharts(city, year, month, data);
+                })
+                .catch(error => {
+                    console.error('加载天气数据错误:', error);
+                    chartsContainer.innerHTML = '<div class="loading">数据加载失败，请重试</div>';
+                });
+        }
+
+        // 渲染图表
+        function renderCharts(city, year, month, data) {
+            let chartHTML = `
+                <div class="charts">
+                    <div class="chart-container">
+                        <div class="chart-title">🌡️ 温度趋势</div>
+                        <div id="tempChart" class="chart"></div>
+                    </div>
+                    <div class="chart-container">
+                        <div class="chart-title">🍃 AQI趋势</div>
+                        <div id="aqiChart" class="chart"></div>
+                    </div>
+            `;
+
+            // 总是显示天气类型统计图表，即使没有数据也显示空状态
+            chartHTML += `
+                <div class="chart-container">
+                    <div class="chart-title">☀️ 天气类型统计</div>
+                    <div id="weatherChart" class="chart"></div>
+                </div>
+            `;
+
+            // 添加一个占位符图表保持布局平衡
+            chartHTML += `
+                <div class="chart-container">
+                    <div class="chart-title">📊 数据概览</div>
+                    <div id="overviewChart" class="chart"></div>
+                </div>
+            `;
+
+            chartHTML += `</div>`;
+
+            // 如果有天气统计数据，添加统计信息面板
+            if (data.weather_stats && data.weather_stats.types && data.weather_stats.types.length > 0) {
+                chartHTML += `
+                    <div class="info-panel">
+                        <strong>天气类型统计详情：</strong>
+                        ${data.weather_warning ? `<div style="color: #e67e22; margin: 5px 0;">⚠️ ${data.weather_warning}</div>` : ''}
+                        <div class="weather-stats-grid">
+                `;
+
+                data.weather_stats.types.forEach((type, index) => {
+                    const count = data.weather_stats.counts[index];
+                    const percentage = data.weather_stats.percentages[index];
+                    chartHTML += `
+                        <div class="weather-stat-item">
+                            <div class="weather-type">${type}</div>
+                            <div class="weather-count">${count}天 (${percentage}%)</div>
+                        </div>
+                    `;
+                });
+
+                // 显示总天数
+                if (data.weather_stats.total_days) {
+                    chartHTML += `
+                        <div class="weather-stat-item" style="background: #e8f4fd; border-left-color: #2ecc71;">
+                            <div class="weather-type">总计</div>
+                            <div class="weather-count">${data.weather_stats.total_days}天</div>
+                        </div>
+                    `;
+                }
+
+                chartHTML += `
+                        </div>
+                    </div>
+                `;
+            } else {
+                // 如果没有天气统计数据，显示提示信息
+                chartHTML += `
+                    <div class="info-panel">
+                        <strong>天气类型统计：</strong>
+                        <div style="color: #7f8c8d; padding: 10px 0;">
+                            暂无天气类型统计数据
+                        </div>
+                    </div>
+                `;
+            }
+
+            chartsContainer.innerHTML = chartHTML;
+
+            // 初始化所有图表
+            tempChart = echarts.init(document.getElementById('tempChart'));
+            aqiChart = echarts.init(document.getElementById('aqiChart'));
+            weatherChart = echarts.init(document.getElementById('weatherChart'));
+            overviewChart = echarts.init(document.getElementById('overviewChart'));
+
+            let xAxisData, titleSuffix, xAxisName;
+
+            if (data.type === 'daily') {
+                xAxisData = data.data.days;
+                titleSuffix = `${year}年${month}月`;
+                xAxisName = '日';
+            } else if (data.type === 'monthly') {
+                xAxisData = data.data.months;
+                titleSuffix = `${year}年`;
+                xAxisName = '月';
+            } else {
+                xAxisData = data.data.years;
+                titleSuffix = '年度';
+                xAxisName = '年';
+            }
+
+            // 计算平均温度（如果是日视图则不计算）
+            let avgTempData = [];
+            let showAvgTemp = false;
+
+            if (data.type !== 'daily') {
+                showAvgTemp = true;
+                // 计算每个时间点的平均温度
+                for (let i = 0; i < data.data.high_temp.length; i++) {
+                    const avg = (data.data.high_temp[i] + data.data.low_temp[i]) / 2;
+                    avgTempData.push(parseFloat(avg.toFixed(2)));
+                }
+            }
+
+            // 温度图表配置
+            const tempSeries = [
+                {
+                    name: '最高温度',
+                    type: 'line',
+                    data: data.data.high_temp,
+                    smooth: true,
+                    lineStyle: {
+                        width: 3,
+                        color: '#e74c3c'
+                    },
+                    itemStyle: {
+                        color: '#e74c3c'
+                    },
+                    symbol: 'circle',
+                    symbolSize: 8
+                },
+                {
+                    name: '最低温度',
+                    type: 'line',
+                    data: data.data.low_temp,
+                    smooth: true,
+                    lineStyle: {
+                        width: 3,
+                        color: '#3498db'
+                    },
+                    itemStyle: {
+                        color: '#3498db'
+                    },
+                    symbol: 'circle',
+                    symbolSize: 8
+                }
+            ];
+
+            // 如果不是日视图，添加平均温度曲线
+            if (showAvgTemp) {
+                tempSeries.push({
+                    name: '平均温度',
+                    type: 'line',
+                    data: avgTempData,
+                    smooth: true,
+                    lineStyle: {
+                        width: 3,
+                        color: '#9b59b6'
+                    },
+                    itemStyle: {
+                        color: '#9b59b6'
+                    },
+                    symbol: 'circle',
+                    symbolSize: 8
+                });
+            }
+
+            const tempOption = {
+                title: {
+                    text: `${city} ${titleSuffix}温度趋势`,
+                    left: 'center',
+                    textStyle: {
+                        fontSize: 16,
+                        color: '#2c3e50'
+                    }
+                },
+                tooltip: {
+                    trigger: 'axis',
+                    formatter: function(params) {
+                        let result = `${params[0].axisValue}${xAxisName}<br/>`;
+                        params.forEach(param => {
+                            result += `${param.marker} ${param.seriesName}: ${param.value}°C<br/>`;
+                        });
+                        return result;
+                    }
+                },
+                legend: {
+                    data: showAvgTemp ? ['最高温度', '最低温度', '平均温度'] : ['最高温度', '最低温度'],
+                    bottom: 10
+                },
+                grid: {
+                    left: '3%',
+                    right: '4%',
+                    bottom: '15%',
+                    top: '15%',
+                    containLabel: true
+                },
+                xAxis: {
+                    type: 'category',
+                    data: xAxisData.map(x => `${x}${xAxisName}`),
+                    axisLine: {
+                        lineStyle: {
+                            color: '#3498db'
+                        }
+                    }
+                },
+                yAxis: {
+                    type: 'value',
+                    name: '温度 (°C)',
+                    axisLine: {
+                        lineStyle: {
+                            color: '#3498db'
+                        }
+                    }
+                },
+                series: tempSeries
+            };
+
+            // AQI图表配置
+            const aqiOption = {
+                title: {
+                    text: `${city} ${titleSuffix}AQI趋势`,
+                    left: 'center',
+                    textStyle: {
+                        fontSize: 16,
+                        color: '#2c3e50'
+                    }
+                },
+                tooltip: {
+                    trigger: 'axis',
+                    formatter: function(params) {
+                        return `${params[0].axisValue}${xAxisName}<br/>${params[0].marker} AQI: ${params[0].value}`;
+                    }
+                },
+                grid: {
+                    left: '3%',
+                    right: '4%',
+                    bottom: '15%',
+                    top: '15%',
+                    containLabel: true
+                },
+                xAxis: {
+                    type: 'category',
+                    data: xAxisData.map(x => `${x}${xAxisName}`),
+                    axisLine: {
+                        lineStyle: {
+                            color: '#27ae60'
+                        }
+                    }
+                },
+                yAxis: {
+                    type: 'value',
+                    name: 'AQI指数',
+                    axisLine: {
+                        lineStyle: {
+                            color: '#27ae60'
+                        }
+                    }
+                },
+                series: [
+                    {
+                        name: 'AQI',
+                        type: 'line',
+                        data: data.data.aqi_value,
+                        smooth: true,
+                        lineStyle: {
+                            width: 3,
+                            color: '#27ae60'
+                        },
+                        itemStyle: {
+                            color: '#27ae60'
+                        },
+                        symbol: 'circle',
+                        symbolSize: 8,
+                        areaStyle: {
+                            color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+                                { offset: 0, color: 'rgba(39, 174, 96, 0.3)' },
+                                { offset: 1, color: 'rgba(39, 174, 96, 0.1)' }
+                            ])
+                        }
+                    }
+                ]
+            };
+
+            // 天气类型饼图配置
+            const weatherOption = {
+                title: {
+                    text: `${city} ${titleSuffix}天气类型分布`,
+                    left: 'center',
+                    textStyle: {
+                        fontSize: 16,
+                        color: '#2c3e50'
+                    }
+                },
+                tooltip: {
+                    trigger: 'item',
+                    formatter: '{a} <br/>{b}: {c}天 ({d}%)'
+                },
+                legend: {
+                    orient: 'vertical',
+                    left: 'left',
+                    top: 'middle',
+                    textStyle: {
+                        fontSize: 12
+                    }
+                },
+                series: [
+                    {
+                        name: '天气类型',
+                        type: 'pie',
+                        radius: ['40%', '70%'],
+                        center: ['60%', '50%'],
+                        avoidLabelOverlap: true,
+                        itemStyle: {
+                            borderRadius: 8,
+                            borderColor: '#fff',
+                            borderWidth: 2
+                        },
+                        label: {
+                            show: true,
+                            formatter: '{b}: {c}天 ({d}%)',
+                            fontSize: 12
+                        },
+                        emphasis: {
+                            label: {
+                                show: true,
+                                fontSize: 14,
+                                fontWeight: 'bold'
+                            }
+                        },
+                        labelLine: {
+                            length: 15,
+                            length2: 0,
+                            smooth: true
+                        },
+                        data: data.weather_stats && data.weather_stats.types ?
+                            data.weather_stats.types.map((type, index) => ({
+                                name: type,
+                                value: data.weather_stats.counts[index]
+                            })) :
+                            [{ name: '暂无数据', value: 1 }]
+                    }
+                ],
+                color: [
+                    '#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7',
+                    '#DDA0DD', '#98D8C8', '#F7DC6F', '#BB8FCE', '#85C1E9'
+                ]
+            };
+
+            // 数据概览图表 - 更新以包含平均温度
+            const overviewData = [];
+            const overviewLabels = ['平均最高温', '平均最低温'];
+
+            if (showAvgTemp) {
+                overviewLabels.push('平均温度');
+            }
+            overviewLabels.push('平均AQI');
+
+            overviewData.push(
+                data.data.high_temp.reduce((a, b) => a + b, 0) / data.data.high_temp.length,
+                data.data.low_temp.reduce((a, b) => a + b, 0) / data.data.low_temp.length
+            );
+
+            if (showAvgTemp) {
+                overviewData.push(avgTempData.reduce((a, b) => a + b, 0) / avgTempData.length);
+            }
+
+            overviewData.push(data.data.aqi_value.reduce((a, b) => a + b, 0) / data.data.aqi_value.length);
+
+            const overviewOption = {
+                title: {
+                    text: '数据统计概览',
+                    left: 'center',
+                    textStyle: {
+                        fontSize: 16,
+                        color: '#2c3e50'
+                    }
+                },
+                tooltip: {
+                    trigger: 'axis',
+                    axisPointer: {
+                        type: 'shadow'
+                    }
+                },
+                grid: {
+                    left: '3%',
+                    right: '4%',
+                    bottom: '3%',
+                    containLabel: true
+                },
+                xAxis: {
+                    type: 'value',
+                    boundaryGap: [0, 0.01]
+                },
+                yAxis: {
+                    type: 'category',
+                    data: overviewLabels
+                },
+                series: [
+                    {
+                        name: '数值',
+                        type: 'bar',
+                        data: overviewData.map(v => v.toFixed(1)),
+                        itemStyle: {
+                            color: function(params) {
+                                const colorList = ['#c23531', '#2f4554', '#9b59b6', '#61a0a8'];
+                                return colorList[params.dataIndex];
+                            }
+                        }
+                    }
+                ]
+            };
+
+            // 设置图表选项
+            tempChart.setOption(tempOption);
+            aqiChart.setOption(aqiOption);
+            weatherChart.setOption(weatherOption);
+            overviewChart.setOption(overviewOption);
+
+            // 响应式调整
+            window.addEventListener('resize', function() {
+                tempChart.resize();
+                aqiChart.resize();
+                weatherChart.resize();
+                overviewChart.resize();
+            });
+        }
+    </script>
+</body>
+</html>
